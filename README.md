@@ -6,6 +6,7 @@ CLI tool berbasis **Rust** untuk estimasi rasio kompresi `.xz`, kompresi multi-t
 - **Prioritas CPU `BelowNormal` (Windows API):** Memakai CPU idle untuk kecepatan maksimal, tapi langsung mengalah secara instan saat kamu buka browser, nonton YouTube, atau klik aplikasi lain.
 - **Smart Thread Headroom (`N - 2`) + RAM-Safe Auto-Cap:** Di CPU 20-thread otomatis memakai hingga **18 thread**, sekaligus menyesuaikan otomatis dengan sisa RAM fisik (agar level 7–9 tidak bikin Windows *swap* / lag) dan ukuran input (tidak spawn thread berlebih untuk file kecil).
 - **2 MB Buffered I/O + Tuned LZMA2 Block Size:** Meminimalkan *disk stall* & menjaga penggunaan RAM tetap stabil.
+- **Estimasi Otomatis Akurat & Paralel:** Budget sampling menyesuaikan ukuran folder secara otomatis (100% full scan untuk ≤ 16 MB, hingga 64 MB untuk > 10 GB), memakai **size-weighted systematic sampling** tanpa bias, mengukur langsung di level target (`0–9`), menghitung overhead header tar, dan berjalan paralel dengan prioritas `BelowNormal`.
 - **Atomic Output & Aman:** Menulis ke file sementara terlebih dahulu lalu rename atomik setelah selesai, mencegah self-archiving, memverifikasi checksum akhir XZ saat ekstraksi, dan melindungi terhadap *Tar-Slip* / symlink escape.
 - *(Gunakan `--max-priority` atau `-t 20` jika ingin memaksa 100% semua thread di prioritas Normal.)*
 

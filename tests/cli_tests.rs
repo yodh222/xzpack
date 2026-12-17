@@ -414,7 +414,8 @@ fn estimate_multiple_folders_prints_single_unified_info_and_detail_flag_works() 
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(stdout.contains("ESTIMASI GABUNGAN"));
     assert!(stdout.contains("Rincian per Target:"));
-    assert_eq!(stdout.matches("TARGET       :").count(), 0);
+    assert!(stdout.contains("Mode Sampling"));
+    assert_eq!(stdout.matches("TARGET        :").count(), 0);
 
     // With --detail: prints per-folder detail boxes + combined report
     let out_detail = xzpack_cmd()
@@ -425,8 +426,44 @@ fn estimate_multiple_folders_prints_single_unified_info_and_detail_flag_works() 
         .unwrap();
     assert!(out_detail.status.success());
     let stdout_detail = String::from_utf8_lossy(&out_detail.stdout);
-    assert_eq!(stdout_detail.matches("TARGET       :").count(), 2);
+    assert_eq!(stdout_detail.matches("TARGET        :").count(), 2);
     assert!(stdout_detail.contains("ESTIMASI GABUNGAN"));
+}
+
+#[test]
+fn auto_estimate_tracks_actual_tar_xz_compression_accurately() {
+    let ws = TempWorkspace::new("est_accuracy");
+    let mixed = ws.path("mixed_project");
+    fs::create_dir_all(&mixed).unwrap();
+
+    // Mix of highly compressible text + incompressible random data (~50/50 split, ~1 MB total)
+    let text_block = "2026-12-17 INFO worker=3 processed_records=421 status=ok\n".repeat(9000);
+    fs::write(mixed.join("server.log"), &text_block).unwrap();
+    fs::write(mixed.join("media.mp4"), pseudo_random_bytes(512 * 1024, 99)).unwrap();
+
+    let est_out = xzpack_cmd()
+        .args(["est", "-l", "6"])
+        .arg(&mixed)
+        .output()
+        .unwrap();
+    assert!(est_out.status.success());
+    let est_stdout = String::from_utf8_lossy(&est_out.stdout);
+    assert!(est_stdout.contains("Auto 100% full scan (level 6)"));
+
+    // Compress for real at level 6 and verify actual savings is within realistic range (~45-55%)
+    let archive = ws.path("mixed_project.tar.xz");
+    let comp_out = xzpack_cmd()
+        .args(["c", "--no-estimate", "-l", "6", "-o"])
+        .arg(&archive)
+        .arg(&mixed)
+        .output()
+        .unwrap();
+    assert!(comp_out.status.success());
+
+    let orig_size = (text_block.len() + 512 * 1024) as f64;
+    let actual_size = fs::metadata(&archive).unwrap().len() as f64;
+    let actual_pct = ((orig_size - actual_size) / orig_size) * 100.0;
+    assert!(actual_pct > 40.0 && actual_pct < 60.0);
 }
 
 #[test]

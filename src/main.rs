@@ -12,11 +12,12 @@ use std::path::PathBuf;
 
 const MAIN_AFTER_HELP: &str = "\
 CONTOH PENGGUNAAN:
-  1. Estimasi (otomatis 1 ringkasan gabungan jika banyak folder):
+  1. Estimasi (otomatis akurat & 1 ringkasan gabungan jika banyak folder):
      xzpack est \"D:\\Folder1\"
      xzpack est \"Folder1\" \"Folder2\" \"Folder3\"
      xzpack est \"Folder1\" \"Folder2\" --detail          # tampilkan box detail per folder
-     xzpack est \"D:\\Project\" -s 24 -l 9              # sampling 24 MB di level 9
+     xzpack est \"D:\\Project\" -l 9                     # estimasi sesuai level 9 (sampling auto)
+     xzpack est \"D:\\Project\" -s 64                    # override manual budget sampling 64 MB
 
   2. Kompres 1 File / Folder:
      xzpack c \"D:\\Project\"                           # -> D:\\Project.tar.xz (level 6, anti-lag)
@@ -51,10 +52,11 @@ Jalankan 'xzpack <command> --help' untuk detail lengkap tiap perintah.";
 
 const ESTIMATE_AFTER_HELP: &str = "\
 CONTOH:
-  xzpack est \"D:\\Project\"
-  xzpack est \"Folder1\" \"Folder2\" \"Folder3\"            # otomatis jadi 1 info gabungan
+  xzpack est \"D:\\Project\"                              # sampling auto (100% <=16MB, hingga 64MB)
+  xzpack est \"Folder1\" \"Folder2\" \"Folder3\"            # paralel & otomatis jadi 1 info gabungan
   xzpack est \"Folder1\" \"Folder2\" --detail             # tampilkan detail tiap folder
-  xzpack est \"D:\\BigData\" -s 32 -l 9                  # sampling 32 MB, level 9";
+  xzpack est \"D:\\BigData\" -l 9                       # estimasi akurat langsung di level 9
+  xzpack est \"D:\\BigData\" -s 64                      # override manual sampling 64 MB";
 
 const COMPRESS_AFTER_HELP: &str = "\
 CONTOH:
@@ -96,11 +98,11 @@ enum Commands {
         #[arg(required = true)]
         paths: Vec<PathBuf>,
 
-        /// Budget sampling dalam MB per target (default: 12 MB)
-        #[arg(short, long, default_value_t = 12, value_parser = clap::value_parser!(u32).range(1..=1024))]
-        sample_mb: u32,
+        /// Budget sampling manual dalam MB per target (default: auto 100% <=16MB hingga 64MB)
+        #[arg(short, long, value_parser = clap::value_parser!(u32).range(1..=1024))]
+        sample_mb: Option<u32>,
 
-        /// Level estimasi 0-9 (default: 6)
+        /// Level estimasi 0-9 (default: 6; langsung diukur sesuai level target)
         #[arg(short, long, default_value_t = 6, value_parser = clap::value_parser!(u32).range(0..=9))]
         level: u32,
 
@@ -223,8 +225,9 @@ fn main() -> Result<()> {
             level,
             detail,
         } => {
+            let _ = archiver::apply_anti_lag_priority(false);
             let (reports, err_count) =
-                estimator::estimate_many(&paths, sample_mb as usize, level, false)?;
+                estimator::estimate_many(&paths, sample_mb.map(|v| v as usize), level, false)?;
             let empty_skipped = HashSet::new();
 
             if reports.len() == 1 {
@@ -307,7 +310,7 @@ fn main() -> Result<()> {
             let mut selected_paths: Vec<PathBuf> = Vec::new();
 
             if !no_estimate {
-                let (reports, _) = estimator::estimate_many(&paths, 12, level, true)?;
+                let (reports, _) = estimator::estimate_many(&paths, None, level, true)?;
 
                 let mut grand_orig = 0u64;
                 let mut grand_est = 0.0f64;
