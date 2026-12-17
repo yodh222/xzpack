@@ -10,11 +10,77 @@ use std::collections::HashSet;
 use std::io::{self, Write};
 use std::path::PathBuf;
 
+const MAIN_AFTER_HELP: &str = "\
+CONTOH PENGGUNAAN:
+  1. Estimasi (otomatis 1 ringkasan gabungan jika banyak folder):
+     xzpack est \"D:\\Folder1\"
+     xzpack est \"Folder1\" \"Folder2\" \"Folder3\"
+     xzpack est \"Folder1\" \"Folder2\" --detail          # tampilkan box detail per folder
+     xzpack est \"D:\\Project\" -s 24 -l 9              # sampling 24 MB di level 9
+
+  2. Kompres 1 File / Folder:
+     xzpack c \"D:\\Project\"                           # -> D:\\Project.tar.xz (level 6, anti-lag)
+     xzpack c \"D:\\Project\" -l 9 -y -o \"D:\\Out.tar.xz\"
+     xzpack c \"D:\\data.sql\" -f                       # -f/--force: timpa jika output sudah ada
+
+  3. Kompres Banyak Folder (Mode Batch — 1 arsip per folder):
+     xzpack c \"Folder1\" \"Folder2\" \"Folder3\"
+     xzpack c \"Folder1\" \"Folder2\" -o \"D:\\Archives\" --skip-unworthy -y
+
+  4. Kompres Banyak Folder (Mode Bundle — gabung jadi 1 file .tar.xz):
+     xzpack c \"Folder1\" \"Folder2\" -b -o \"D:\\Archives\\Gabungan.tar.xz\"
+
+  5. Ekstrak & Verifikasi Integritas:
+     xzpack x \"Arsip.tar.xz\"                          # ekstrak ke folder yang sama
+     xzpack x \"A.tar.xz\" \"B.tar.xz\" -o \"D:\\Tujuan\" -f
+     xzpack verify \"Arsip.tar.xz\"                     # cek integritas CRC tanpa ekstrak (alias: t)
+
+OPSI PENTING (COMPRESS):
+  -l, --level <0-9>   0 = tercepat | 6 = seimbang (default) | 9 = paling kecil
+  -t, --threads <N>   Override jumlah thread (default: auto N-2 & RAM-safe)
+  -b, --bundle        Gabungkan banyak target ke 1 file .tar.xz tunggal
+  -o, --output <PATH> File output (single/bundle) atau folder tujuan (batch)
+  -f, --force         Timpa file tujuan jika sudah ada
+  -y, --yes           Lewati prompt konfirmasi
+      --skip-unworthy Lewati otomatis target dengan estimasi hemat < 15%
+      --no-estimate   Langsung kompres tanpa tahap estimasi
+      --max-priority  Pakai prioritas Normal & 100% semua core CPU
+      --delete-source Hapus sumber otomatis setelah arsip sukses 100%
+
+Jalankan 'xzpack <command> --help' untuk detail lengkap tiap perintah.";
+
+const ESTIMATE_AFTER_HELP: &str = "\
+CONTOH:
+  xzpack est \"D:\\Project\"
+  xzpack est \"Folder1\" \"Folder2\" \"Folder3\"            # otomatis jadi 1 info gabungan
+  xzpack est \"Folder1\" \"Folder2\" --detail             # tampilkan detail tiap folder
+  xzpack est \"D:\\BigData\" -s 32 -l 9                  # sampling 32 MB, level 9";
+
+const COMPRESS_AFTER_HELP: &str = "\
+CONTOH:
+  xzpack c \"D:\\Project\"                              # buat D:\\Project.tar.xz
+  xzpack c \"D:\\Project\" -l 9 -y -o \"D:\\Out.tar.xz\"   # level 9, tanpa konfirmasi
+  xzpack c \"F1\" \"F2\" -o \"D:\\Archives\" --skip-unworthy -y
+  xzpack c \"F1\" \"F2\" --bundle -o \"D:\\Gabungan.tar.xz\"
+  xzpack c \"D:\\Big\" --no-estimate -t 12 --delete-source";
+
+const EXTRACT_AFTER_HELP: &str = "\
+CONTOH:
+  xzpack x \"Backup.tar.xz\"                            # ekstrak di folder yang sama
+  xzpack x \"Backup.tar.xz\" -o \"D:\\Tujuan\"             # ekstrak ke folder tertentu
+  xzpack x \"A.tar.xz\" \"B.txt.xz\" -o \"D:\\Tujuan\" -f   # multi-arsip + timpa jika ada";
+
+const VERIFY_AFTER_HELP: &str = "\
+CONTOH:
+  xzpack verify \"Backup.tar.xz\"
+  xzpack t \"A.tar.xz\" \"B.tar.xz\" \"file.sql.xz\"";
+
 #[derive(Parser)]
 #[command(
     name = "xzpack",
     version,
-    about = "CLI Rust anti-lag & multi-folder untuk estimasi, kompresi (.xz / .tar.xz), ekstraksi, dan verifikasi arsip XZ"
+    about = "CLI Rust anti-lag & multi-folder untuk estimasi, kompresi (.xz / .tar.xz), ekstraksi, dan verifikasi arsip XZ",
+    after_help = MAIN_AFTER_HELP
 )]
 struct Cli {
     #[command(subcommand)]
@@ -23,8 +89,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Estimasi rasio kompresi .xz secara nyata sebelum mengompres (bisa banyak folder sekaligus)
-    #[command(visible_alias = "est")]
+    /// Estimasi rasio kompresi .xz secara nyata sebelum mengompres (otomatis 1 ringkasan jika banyak folder)
+    #[command(visible_alias = "est", after_help = ESTIMATE_AFTER_HELP)]
     Estimate {
         /// Satu atau lebih folder/file target
         #[arg(required = true)]
@@ -37,10 +103,14 @@ enum Commands {
         /// Level estimasi 0-9 (default: 6)
         #[arg(short, long, default_value_t = 6, value_parser = clap::value_parser!(u32).range(0..=9))]
         level: u32,
+
+        /// Tampilkan laporan detail terpisah untuk setiap folder/file (default: 1 info gabungan)
+        #[arg(short, long)]
+        detail: bool,
     },
 
     /// Estimasi lalu kompres satu atau banyak folder/file (.tar.xz / .xz) secara multi-thread & anti-lag
-    #[command(visible_alias = "c")]
+    #[command(visible_alias = "c", after_help = COMPRESS_AFTER_HELP)]
     Compress {
         /// Satu atau lebih file/folder yang mau dikompres
         #[arg(required = true)]
@@ -88,7 +158,7 @@ enum Commands {
     },
 
     /// Ekstrak satu atau lebih file .tar.xz, .txz, atau .xz
-    #[command(visible_alias = "x")]
+    #[command(visible_alias = "x", after_help = EXTRACT_AFTER_HELP)]
     Extract {
         /// Satu atau lebih file arsip .tar.xz / .xz
         #[arg(required = true)]
@@ -104,7 +174,7 @@ enum Commands {
     },
 
     /// Verifikasi integritas satu atau lebih file .tar.xz, .txz, atau .xz tanpa mengekstrak
-    #[command(visible_aliases = ["t", "test"])]
+    #[command(visible_aliases = ["t", "test"], after_help = VERIFY_AFTER_HELP)]
     Verify {
         /// Satu atau lebih file arsip .tar.xz / .txz / .xz
         #[arg(required = true)]
@@ -151,38 +221,28 @@ fn main() -> Result<()> {
             paths,
             sample_mb,
             level,
+            detail,
         } => {
-            let mut grand_orig = 0u64;
-            let mut grand_est = 0.0f64;
-            let mut ok_count = 0usize;
-            let mut err_count = 0usize;
+            let (reports, err_count) =
+                estimator::estimate_many(&paths, sample_mb as usize, level, false)?;
+            let empty_skipped = HashSet::new();
 
-            for p in &paths {
-                match estimator::estimate_path(p, sample_mb as usize, level) {
-                    Ok(report) => {
-                        grand_orig += report.total_size;
-                        grand_est += report.est_xz_size;
-                        ok_count += 1;
-                        estimator::print_report(&report);
-                    }
-                    Err(e) => {
-                        err_count += 1;
-                        eprintln!("{} {}: {}", "[ERROR]".red().bold(), p.display(), e);
-                    }
+            if reports.len() == 1 {
+                estimator::print_report(&reports[0]);
+            } else if detail {
+                for r in &reports {
+                    estimator::print_report(r);
                 }
-            }
-
-            if ok_count > 1 && grand_orig > 0 {
-                let save = (grand_orig as f64 - grand_est).max(0.0);
-                let pct = (save / grand_orig as f64) * 100.0;
+                if !reports.is_empty() {
+                    println!();
+                    estimator::print_combined_report(&reports, &empty_skipped, None);
+                }
+            } else if !reports.is_empty() {
+                estimator::print_combined_report(&reports, &empty_skipped, None);
                 println!(
-                    "\n{} {} target | Total Asli: {} -> Estimasi .xz: ~{} (hemat ~{} / {:.1}%)",
-                    "RINGKASAN GABUNGAN:".bright_cyan().bold(),
-                    ok_count,
-                    fmt_size(grand_orig as f64).yellow().bold(),
-                    fmt_size(grand_est).cyan().bold(),
-                    fmt_size(save).green().bold(),
-                    pct
+                    "{}",
+                    "Tip: tambah --detail (-d) untuk melihat laporan lengkap tiap folder."
+                        .dimmed()
                 );
             }
 
@@ -247,30 +307,43 @@ fn main() -> Result<()> {
             let mut selected_paths: Vec<PathBuf> = Vec::new();
 
             if !no_estimate {
+                let (reports, _) = estimator::estimate_many(&paths, 12, level, true)?;
+
                 let mut grand_orig = 0u64;
                 let mut grand_est = 0.0f64;
                 let mut unworthy_count = 0usize;
+                let mut skipped_indices: HashSet<usize> = HashSet::new();
 
-                for p in &paths {
-                    let report = estimator::estimate_path(p, 12, level)?;
-                    estimator::print_report(&report);
-
+                for (idx, report) in reports.iter().enumerate() {
                     if skip_unworthy && report.est_savings_pct < 15.0 {
-                        println!(
-                            "{} Melewati {} (hemat hanya {:.1}% < 15%)",
-                            "[SKIP]".yellow().bold(),
-                            p.display(),
-                            report.est_savings_pct
-                        );
+                        skipped_indices.insert(idx);
                         continue;
                     }
-
                     if report.est_savings_pct < 15.0 {
                         unworthy_count += 1;
                     }
                     grand_orig += report.total_size;
                     grand_est += report.est_xz_size;
-                    selected_paths.push(p.clone());
+                    selected_paths.push(report.target.clone());
+                }
+
+                if reports.len() == 1 {
+                    estimator::print_report(&reports[0]);
+                    if skipped_indices.contains(&0) {
+                        println!(
+                            "{} Melewati {} (hemat hanya {:.1}% < 15%)",
+                            "[SKIP]".yellow().bold(),
+                            reports[0].target.display(),
+                            reports[0].est_savings_pct
+                        );
+                    }
+                } else {
+                    let mode = if bundle {
+                        "1 file .tar.xz gabungan / --bundle"
+                    } else {
+                        "batch / 1 arsip per target"
+                    };
+                    estimator::print_combined_report(&reports, &skipped_indices, Some(mode));
                 }
 
                 if selected_paths.is_empty() {
@@ -279,26 +352,6 @@ fn main() -> Result<()> {
                         "Tidak ada target yang dipilih untuk dikompres.".yellow()
                     );
                     return Ok(());
-                }
-
-                if selected_paths.len() > 1 && grand_orig > 0 {
-                    let save = (grand_orig as f64 - grand_est).max(0.0);
-                    let pct = (save / grand_orig as f64) * 100.0;
-                    let mode = if bundle {
-                        "1 file .tar.xz gabungan (--bundle)"
-                    } else {
-                        "batch (1 arsip per target)"
-                    };
-                    println!(
-                        "\n{} {} target ({}) | Total: {} -> ~{} (hemat ~{} / {:.1}%)",
-                        "RINGKASAN:".bright_cyan().bold(),
-                        selected_paths.len(),
-                        mode,
-                        fmt_size(grand_orig as f64).yellow().bold(),
-                        fmt_size(grand_est).cyan().bold(),
-                        fmt_size(save).green().bold(),
-                        pct
-                    );
                 }
 
                 if !yes {

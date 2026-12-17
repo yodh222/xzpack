@@ -392,3 +392,50 @@ fn cli_rejects_invalid_flags() {
             .success()
     );
 }
+
+#[test]
+fn estimate_multiple_folders_prints_single_unified_info_and_detail_flag_works() {
+    let ws = TempWorkspace::new("multi_est");
+    let d1 = ws.path("Alpha");
+    let d2 = ws.path("Beta");
+    fs::create_dir_all(&d1).unwrap();
+    fs::create_dir_all(&d2).unwrap();
+    fs::write(d1.join("a.txt"), "compressible text data\n".repeat(1000)).unwrap();
+    fs::write(d2.join("b.log"), "another log stream line\n".repeat(1000)).unwrap();
+
+    // Default multi-folder estimate: ONE unified block (no per-folder "TARGET       :" boxes)
+    let out = xzpack_cmd()
+        .args(["est"])
+        .arg(&d1)
+        .arg(&d2)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("ESTIMASI GABUNGAN"));
+    assert!(stdout.contains("Rincian per Target:"));
+    assert_eq!(stdout.matches("TARGET       :").count(), 0);
+
+    // With --detail: prints per-folder detail boxes + combined report
+    let out_detail = xzpack_cmd()
+        .args(["est", "--detail"])
+        .arg(&d1)
+        .arg(&d2)
+        .output()
+        .unwrap();
+    assert!(out_detail.status.success());
+    let stdout_detail = String::from_utf8_lossy(&out_detail.stdout);
+    assert_eq!(stdout_detail.matches("TARGET       :").count(), 2);
+    assert!(stdout_detail.contains("ESTIMASI GABUNGAN"));
+}
+
+#[test]
+fn help_output_includes_rich_examples_and_options() {
+    let out = xzpack_cmd().arg("--help").output().unwrap();
+    assert!(out.status.success());
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("CONTOH PENGGUNAAN:"));
+    assert!(stdout.contains("--bundle"));
+    assert!(stdout.contains("--skip-unworthy"));
+    assert!(stdout.contains("verify"));
+}

@@ -14,7 +14,10 @@ CLI tool berbasis **Rust** untuk estimasi rasio kompresi `.xz`, kompresi multi-t
 ### 1. Estimasi (1 atau banyak folder sekaligus)
 ```powershell
 xzpack est "D:\Yodha\Trading"
+# Banyak folder otomatis digabung jadi 1 tampilan ringkasan terpadu
 xzpack est "D:\Yodha\Trading" "D:\Yodha\Template Website" "D:\Yodha\All CTF Things"
+# Tambah --detail (-d) jika ingin melihat box detail terpisah per folder
+xzpack est "D:\Yodha\Trading" "D:\Yodha\Template Website" --detail
 ```
 
 ### 2. Kompres 1 Folder / File
