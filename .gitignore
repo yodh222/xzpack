@@ -1,0 +1,10 @@
+# Rust build artifacts
+/target/
+**/*.rs.bk
+*.pdb
+
+# Temporary / OS files
+*.xzpack.*.tmp
+.DS_Store
+Thumbs.db
+desktop.ini
