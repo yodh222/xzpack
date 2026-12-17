@@ -384,7 +384,7 @@ fn main() -> Result<()> {
                 archiver::compress_bundle(&selected_paths, output.as_deref(), &opts)?;
             } else if selected_paths.len() == 1 {
                 if output_is_dir && let Some(out_dir) = &output {
-                    std::fs::create_dir_all(out_dir)?;
+                    archiver::ensure_dir_exists(out_dir)?;
                 }
                 archiver::compress_single(
                     &selected_paths[0],
@@ -395,7 +395,7 @@ fn main() -> Result<()> {
             } else {
                 // Batch mode: check output collisions upfront before compressing
                 if let Some(out_dir) = &output {
-                    std::fs::create_dir_all(out_dir)?;
+                    archiver::ensure_dir_exists(out_dir)?;
                 }
                 let mut seen_outputs: HashSet<String> = HashSet::new();
                 for p in &selected_paths {
@@ -489,7 +489,7 @@ fn main() -> Result<()> {
                         "Untuk mengekstrak banyak arsip sekaligus, -o harus berupa folder tujuan."
                     );
                 }
-                std::fs::create_dir_all(out_dir)?;
+                archiver::ensure_dir_exists(out_dir)?;
             }
 
             let mut failed = 0usize;

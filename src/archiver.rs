@@ -170,6 +170,14 @@ struct TempOutput {
     committed: bool,
 }
 
+pub fn ensure_dir_exists(dir: &Path) -> Result<()> {
+    if dir.as_os_str().is_empty() || dir.is_dir() {
+        return Ok(());
+    }
+    fs::create_dir_all(dir)
+        .with_context(|| format!("Gagal membuat folder tujuan '{}'", dir.display()))
+}
+
 impl TempOutput {
     fn create(final_path: PathBuf, force: bool) -> Result<(Self, File)> {
         if !force && final_path.exists() {
@@ -179,10 +187,8 @@ impl TempOutput {
             );
         }
 
-        if let Some(parent) = final_path.parent()
-            && !parent.as_os_str().is_empty()
-        {
-            fs::create_dir_all(parent)?;
+        if let Some(parent) = final_path.parent() {
+            ensure_dir_exists(parent)?;
         }
 
         let parent = final_path
@@ -1088,7 +1094,7 @@ pub fn extract(archive: &Path, dest: Option<&Path>, dest_is_dir: bool, force: bo
                 target_dir.display()
             );
         }
-        fs::create_dir_all(&target_dir)?;
+        ensure_dir_exists(&target_dir)?;
         let canon_target = fs::canonicalize(&target_dir)?;
 
         println!(
@@ -1131,7 +1137,7 @@ pub fn extract(archive: &Path, dest: Option<&Path>, dest_is_dir: bool, force: bo
                 match link_target {
                     Some(ref target) if is_safe_link_target(&target_dir, &path, target, is_hard) => {
                         if let Some(parent) = out_path.parent() {
-                            fs::create_dir_all(parent)?;
+                            ensure_dir_exists(parent)?;
                             if let Ok(canon_parent) = fs::canonicalize(parent)
                                 && !canon_parent.starts_with(&canon_target)
                             {
@@ -1174,7 +1180,7 @@ pub fn extract(archive: &Path, dest: Option<&Path>, dest_is_dir: bool, force: bo
             }
 
             if let Some(parent) = out_path.parent() {
-                fs::create_dir_all(parent)?;
+                ensure_dir_exists(parent)?;
                 let canon_parent = fs::canonicalize(parent)?;
                 if !canon_parent.starts_with(&canon_target) {
                     eprintln!(
@@ -1188,7 +1194,7 @@ pub fn extract(archive: &Path, dest: Option<&Path>, dest_is_dir: bool, force: bo
             }
 
             if entry_type.is_dir() {
-                fs::create_dir_all(&out_path)?;
+                ensure_dir_exists(&out_path)?;
             } else {
                 if out_path.exists() && !out_path.is_dir() && !extracted_files.contains(&out_path) {
                     if !force {
@@ -1437,5 +1443,17 @@ mod tests {
         assert!(looks_like_archive_path(Path::new("BACKUP.TXZ")));
         assert!(looks_like_archive_path(Path::new("file.xz")));
         assert!(!looks_like_archive_path(Path::new("Archives")));
+    }
+
+    #[test]
+    fn ensure_dir_exists_handles_dot_and_existing_root() {
+        ensure_dir_exists(Path::new("")).unwrap();
+        ensure_dir_exists(Path::new(".")).unwrap();
+        #[cfg(windows)]
+        {
+            if Path::new("C:\\").is_dir() {
+                ensure_dir_exists(Path::new("C:\\")).unwrap();
+            }
+        }
     }
 }
